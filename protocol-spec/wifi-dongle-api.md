@@ -229,6 +229,25 @@ The `dtype:102` request takes `data.GID` and returns the same single group-state
 
 Retries, wait intervals, and callbacks are client queue behavior, not JSON fields. The field schemas come from explicit Gson object construction in the app builder.
 
+## Program commands on hardware (`dtype:105`–`110`)
+
+Classification: **hardware observation** (Dongle 1.5.13 in router/station mode, two A360X Tuna Sun fixtures with firmware 1.3 and 1.5 in the default type-2 group, one device). Requests were sent one per TCP connection and each was checked by reading the program list (`dtype:105`) and the program (`dtype:106`) back. Program numbers below are the ones used in the test, not fixed values.
+
+**Program list and presets.** `dtype:105` returns `prog_ids` keyed by lamp type (`TB`, `TS`, `RF`, `Z2T`), each a list of `{"PID":n,"order":n}`. `PID` 0 with `order` 0 is present for every type and stands for the manual setting: `dtype:106` for `PID` 0 returns `code:-1` (`Invalid parameters`). On the tested Dongle the stock programs were `PID` 1 for each type (named `Preset …`) plus a Refugium `Daylight Mode` at `PID` 2; a user program sat at Tuna Sun `PID` 3. `dtype:106` returns the program under `program` with `PID`, `order`, `type`, `name` and `points`.
+
+**Save (`dtype:107`).** The request `{"dtype":107,"data":{"PID":<unused PID>,"type":2,"name":"<name>","points":[...]}}` created a new program; the reply was `code:0` with the stored program echoed under `programs` (note the plural), and the Dongle appended it to the end of the order. Saving did not start the program or change the light, and the group's `pid` stayed as it was. Sending the same request again for that `PID` replaced the program in place. In the points, the effect ID must be sent as upper-case `EID`, as the app's builder does: a lower-case `eid` was accepted with `code:0` but stored as `-1` (no effect), while `duration` and `freq` of that point were kept. `dtype:106` returns the field as lower-case `eid`.
+
+- **Point limit:** 20 points were accepted; 21 points were rejected with `code:-1` (`Invalid command or parameters`). The limit is the point count, not the request size: a 21-point request of 1,402 bytes was rejected while a 20-point request of 1,427 bytes (longer name) was accepted.
+- **Name length:** names longer than 32 characters were stored truncated to 32 characters without an error. After a series of saves with 32- and 64-character names to one Tuna Sun `PID`, an additional program appeared under type 3 (Refugium) with that `PID`, the truncated 32-character name and the 20 points of the test program, sharing its `order` with the Refugium preset. No request had been sent for type 3. This is consistent with the name being copied into a fixed 32-byte field without a length check and overwriting the neighbouring program-table entry. Clients should keep names to 31 bytes or less (counting UTF-8 bytes). Deleting the stray entry (below) and moving the Refugium programs back with `dtype:109` restored the previous program list; system information (`dtype:114`), the other programs and the groups were unchanged when compared with a backup taken before the tests.
+
+**Delete (`dtype:108`).** `{"dtype":108,"data":{"PID":4,"type":2}}` returned `code:0` with `deleted` (the `PID`), `type` and `programs`, which holds the program-ID lists of all types like `dtype:105`. Programs behind the deleted one moved up one position in the order. Deleting the stray Refugium entry described above, which shared its position with the preset, moved the preset to `order` 0 alongside `PID` 0.
+
+**Move (`dtype:109`).** `{"dtype":109,"data":{"from":1,"to":2,"type":3}}` moved the program at position (`order`) 1 to position 2 and shifted the programs in between; `from` and `to` are positions, not `PID`s. The reply carries the program-ID lists of all types under `programs`. With two entries at `order` 0 (the manual `PID` 0 and the moved-up preset), `from:0` moved the preset, not `PID` 0.
+
+**Rename (`dtype:110`).** `{"dtype":110,"data":{"PID":4,"type":2,"name":"Renamed"}}` returned `code:0` with the full program under `programs`; the order did not change.
+
+**Effects without a pause (`dtype:101`).** Consistent with the [effects](klink-protocol.md#effects) description, `dtype:101` with `EID` 101, `FREQ` 1 and `duration` 60 on the Tuna Sun group set the group's `eid` (and `EID -1` reset it to `-1`) but produced no visible effect, both while a program was running and after switching the group to manual mode without pausing it. A thunderstorm point inside a running program (`eid` 0, `duration` 300, `freq` 0) was visible on the same fixtures.
+
 ## Android command ID enum and chain-related commands
 
 Ghidra decompilation of the APK's `p9.c` enum static initializer recovers explicit wire values (the third constructor argument). The app defines these command IDs:
